@@ -38,8 +38,16 @@ public class MongoDBIMap extends PersistenceMapStore<PersistenceMongoDBConfig, M
 		super.doInit(persistenceMongoDBConfig, mongoDBResource);
 		this.mongoDBResource = mongoDBResource;
 		this.persistenceMongoDBConfig = persistenceMongoDBConfig;
+		if (persistenceMongoDBConfig.isExclusiveCollection()) {
+			this.sign = new Document("imap", mongoDBResource.getMongoCollection().getNamespace().getCollectionName());
+		} else {
+			if (imapName == null || imapName.isBlank()) {
+				throw new IllegalArgumentException("Shared MongoDB collection requires an IMap name");
+			}
+			// A BSON document cannot match a legacy string, even if the map and collection names coincide.
+			this.sign = new Document("imap", new Document("name", imapName));
+		}
 		createIndex();
-		this.sign = new Document("imap", mongoDBResource.getMongoCollection().getNamespace().getCollectionName());
 	}
 
 	private void createIndex() {
@@ -268,7 +276,7 @@ public class MongoDBIMap extends PersistenceMapStore<PersistenceMongoDBConfig, M
 
 	@Override
 	public boolean isEmpty() {
-		try (MongoCursor<Document> mongoCursor = mongoDBResource.getMongoCollection().find().limit(1).iterator()) {
+		try (MongoCursor<Document> mongoCursor = mongoDBResource.getMongoCollection().find(sign()).limit(1).iterator()) {
 			return !mongoCursor.hasNext();
 		}
 	}
