@@ -40,18 +40,15 @@ class MongoDBIMapIsolationTest {
 	}
 
 	@Test
-	@DisplayName("销毁共享缓存只删除本缓存的记录")
+	@DisplayName("关闭成员只释放资源，不删除共享缓存或独占集合")
 	void scenario2() {
-		MongoDBIMap a = open("A", false);
-		MongoDBIMap b = open("B", false);
-		a.store("k", new Document());
-		Document rowA = replacement;
-		b.store("k", new Document());
-		Document rowB = replacement;
-		b.destroy();
-		assertFalse(dropped);
-		assertTrue(rowB.entrySet().containsAll(filter.entrySet()));
-		assertFalse(rowA.entrySet().containsAll(filter.entrySet()));
+		for (boolean exclusive : List.of(true, false)) {
+			MongoDBIMap map = open("A", exclusive);
+			map.destroy();
+			map.destroy();
+			assertNull(filter);
+			assertFalse(dropped);
+		}
 	}
 
 	@Test
@@ -81,15 +78,16 @@ class MongoDBIMapIsolationTest {
 	}
 
 	@Test
-	@DisplayName("缓存名与集合名相同也不能误匹配历史共享记录")
+	@DisplayName("隔离后使用物理集合名作为旧版字符串标识")
 	void scenario5() {
 		MongoDBIMap map = open(COLLECTION, false);
 		map.doClear();
-		assertFalse(new Document("imap", COLLECTION).entrySet().containsAll(filter.entrySet()));
+		assertEquals(new Document("imap", "td_cache_" + COLLECTION), filter);
 	}
 
 	// Record driver calls without running a MongoDB server in the unit suite.
 	private MongoDBIMap open(String name, boolean exclusive) {
+		String physical = exclusive ? COLLECTION : "td_cache_" + name;
 		MongoDBResource resource = new MongoDBResource() {
 			@Override
 			public MongoDatabase getMongoDatabase() {
@@ -100,7 +98,7 @@ class MongoDBIMapIsolationTest {
 			@SuppressWarnings("unchecked")
 			public MongoCollection<Document> getMongoCollection() {
 				return proxy(MongoCollection.class, (p, m, args) -> switch (m.getName()) {
-					case "getNamespace" -> new MongoNamespace("test", COLLECTION);
+					case "getNamespace" -> new MongoNamespace("test", physical);
 					case "createIndexes" -> List.of();
 					case "drop" -> { dropped = true; yield null; }
 					case "deleteMany", "deleteOne", "replaceOne" -> {
@@ -128,7 +126,7 @@ class MongoDBIMapIsolationTest {
 		};
 		MongoDBIMap map = new MongoDBIMap();
 		map.doInit(PersistenceMongoDBConfig.create(ConstructType.IMAP, name)
-				.collection(COLLECTION).exclusiveCollection(exclusive), resource);
+				.collection(physical).exclusiveCollection(exclusive), resource);
 		return map;
 	}
 

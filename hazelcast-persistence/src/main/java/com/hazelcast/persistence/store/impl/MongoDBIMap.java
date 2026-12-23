@@ -38,15 +38,9 @@ public class MongoDBIMap extends PersistenceMapStore<PersistenceMongoDBConfig, M
 		super.doInit(persistenceMongoDBConfig, mongoDBResource);
 		this.mongoDBResource = mongoDBResource;
 		this.persistenceMongoDBConfig = persistenceMongoDBConfig;
-		if (persistenceMongoDBConfig.isExclusiveCollection()) {
-			this.sign = new Document("imap", mongoDBResource.getMongoCollection().getNamespace().getCollectionName());
-		} else {
-			if (imapName == null || imapName.isBlank()) {
-				throw new IllegalArgumentException("Shared MongoDB collection requires an IMap name");
-			}
-			// A BSON document cannot match a legacy string, even if the map and collection names coincide.
-			this.sign = new Document("imap", new Document("name", imapName));
-		}
+		// TM binds each shared cache to a private collection. Keep the legacy BSON
+		// discriminator so a previous engine can resume against the same binding.
+		this.sign = new Document("imap", mongoDBResource.getMongoCollection().getNamespace().getCollectionName());
 		createIndex();
 	}
 
@@ -82,11 +76,8 @@ public class MongoDBIMap extends PersistenceMapStore<PersistenceMongoDBConfig, M
 
 	@Override
 	public void destroy() {
-		if (this.persistenceMongoDBConfig.isExclusiveCollection() && null != mongoDBResource) {
-			mongoDBResource.getMongoCollection().drop();
-		} else {
-			this.deleteAll(null);
-		}
+		// MapLoaderLifecycleSupport also calls destroy on member shutdown.
+		// Only an explicit clear is allowed to remove persisted records.
 		releaseResource();
 	}
 
